@@ -1,12 +1,13 @@
 {
   "info": {
-    "name": "TaskFlow API - Foundation",
+    "name": "TaskFlow API - Phase 1",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     { "key": "baseUrl", "value": "http://localhost:5000" },
     { "key": "token", "value": "" },
     { "key": "boardId", "value": "" },
+    { "key": "memberUserId", "value": "" },
     { "key": "listId", "value": "" },
     { "key": "listId2", "value": "" },
     { "key": "cardId", "value": "" }
@@ -80,6 +81,44 @@
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
             "url": "{{baseUrl}}/api/boards/{{boardId}}"
+          }
+        },
+        {
+          "name": "Get Board Activity",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/boards/{{boardId}}/activity"
+          }
+        },
+        {
+          "name": "Invite Member (Owner Only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"bob@example.com\",\n  \"role\": \"member\"\n}"
+            },
+            "url": "{{baseUrl}}/api/boards/{{boardId}}/members"
+          }
+        },
+        {
+          "name": "Change Member Role (Owner Only)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"viewer\"\n}"
+            },
+            "url": "{{baseUrl}}/api/boards/{{boardId}}/members/{{memberUserId}}"
           }
         },
         {

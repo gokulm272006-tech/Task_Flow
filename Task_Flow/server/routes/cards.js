@@ -4,6 +4,7 @@ const Card = require('../models/Card');
 const List = require('../models/List');
 const { protect } = require('../middleware/auth');
 const { canView, canEdit } = require('../middleware/boardAccess');
+const logActivity = require('../utils/logActivity');
 
 const router = express.Router();
 
@@ -11,7 +12,7 @@ const router = express.Router();
 router.use(protect);
 
 // POST /api/cards - Create a new card in a list
-router.post('/', async (req, res) => {
+router.post('/', async (req, res, next) => {
   try {
     const title = req.body.title;
     const listId = req.body.listId || req.body.list;
@@ -55,15 +56,24 @@ router.post('/', async (req, res) => {
     });
 
     await card.populate('assignedTo', 'name email');
+    await logActivity(list.board, req.user._id, `created card "${card.title}" in "${list.title}"`);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(list.board.toString()).emit('card:created', {
+        card,
+        actorId: req.user._id.toString(),
+      });
+    }
+
     return res.status(201).json(card);
   } catch (error) {
-    console.error('Create card error:', error);
-    return res.status(500).json({ message: 'Server error creating card' });
+    next(error);
   }
 });
 
 // GET /api/cards/board/:boardId - Get all cards for a board sorted by position
-router.get('/board/:boardId', async (req, res) => {
+router.get('/board/:boardId', async (req, res, next) => {
   try {
     const access = await canView(req.params.boardId, req.user._id);
     if (access.error) {
@@ -76,14 +86,13 @@ router.get('/board/:boardId', async (req, res) => {
 
     return res.status(200).json(cards);
   } catch (error) {
-    console.error('Get cards error:', error);
-    return res.status(500).json({ message: 'Server error fetching cards' });
+    next(error);
   }
 });
 
 // PUT /api/cards/:id/move - Move a card to another list or reorder within the same list
 // Note: Defined before PUT /:id so Express never treats "move" ambiguously
-router.put('/:id/move', async (req, res) => {
+router.put('/:id/move', async (req, res, next) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: 'Invalid card ID' });
@@ -108,7 +117,11 @@ router.put('/:id/move', async (req, res) => {
       return res.status(access.error).json({ message: access.message });
     }
 
-    const toList = await List.findById(toListId);
+    const [oldList, toList] = await Promise.all([
+      List.findById(card.list),
+      List.findById(toListId),
+    ]);
+
     if (!toList) {
       return res.status(404).json({ message: 'Destination list not found' });
     }
@@ -141,15 +154,31 @@ router.put('/:id/move', async (req, res) => {
     await card.save();
 
     await card.populate('assignedTo', 'name email');
+
+    const moveAction =
+      oldListId.toString() === toListId.toString()
+        ? `reordered card "${card.title}" in "${toList.title}"`
+        : `moved card "${card.title}" from "${oldList?.title || 'list'}" to "${toList.title}"`;
+    await logActivity(card.board, req.user._id, moveAction);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(card.board.toString()).emit('card:moved', {
+        card,
+        fromListId: oldListId.toString(),
+        toListId: toListId.toString(),
+        actorId: req.user._id.toString(),
+      });
+    }
+
     return res.status(200).json(card);
   } catch (error) {
-    console.error('Move card error:', error);
-    return res.status(500).json({ message: 'Server error moving card' });
+    next(error);
   }
 });
 
 // PUT /api/cards/:id - Update card details
-router.put('/:id', async (req, res) => {
+router.put('/:id', async (req, res, next) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: 'Invalid card ID' });
@@ -189,15 +218,24 @@ router.put('/:id', async (req, res) => {
     await card.save();
     await card.populate('assignedTo', 'name email');
 
+    await logActivity(card.board, req.user._id, `updated card "${card.title}"`);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(card.board.toString()).emit('card:updated', {
+        card,
+        actorId: req.user._id.toString(),
+      });
+    }
+
     return res.status(200).json(card);
   } catch (error) {
-    console.error('Update card error:', error);
-    return res.status(500).json({ message: 'Server error updating card' });
+    next(error);
   }
 });
 
 // DELETE /api/cards/:id - Delete a card
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', async (req, res, next) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: 'Invalid card ID' });
@@ -214,10 +252,21 @@ router.delete('/:id', async (req, res) => {
     }
 
     await card.deleteOne();
+    await logActivity(card.board, req.user._id, `deleted card "${card.title}"`);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(card.board.toString()).emit('card:deleted', {
+        cardId: card._id.toString(),
+        listId: card.list.toString(),
+        boardId: card.board.toString(),
+        actorId: req.user._id.toString(),
+      });
+    }
+
     return res.status(200).json({ message: 'Card deleted successfully' });
   } catch (error) {
-    console.error('Delete card error:', error);
-    return res.status(500).json({ message: 'Server error deleting card' });
+    next(error);
   }
 });
 
